@@ -1,0 +1,807 @@
+SourceCodeMethod,fragment
+"@Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        Intent intent = getIntent();
+        url = intent.getStringExtra(KEY_BLOG_URL);
+        String title = intent.getStringExtra(KEY_BLOG_TITLE);
+        CollapsingToolbarLayout collapsingToolbar = viewDelegate.get(R.id.collapsing_toolbar);
+        if (title != null) {
+            collapsingToolbar.setTitle(title);
+        } else {
+            collapsingToolbar.setTitle(getString(R.string.kymjs_blog_name));
+        }
+
+        contentHtml = new String(KJHttp.getCache(url));
+        if (!StringUtils.isEmpty(contentHtml)) {
+            contentHtml = parserHtml(contentHtml);
+            emptyLayout.dismiss();
+            viewDelegate.setCurrentUrl(url);
+        }
+        doRequest();
+    }
+","{
+            contentHtml = parserHtml(contentHtml);
+            emptyLayout.dismiss();
+            viewDelegate.setCurrentUrl(url);
+        }
+"
+"private void doRequest(int index) {
+        HttpParams params = new HttpParams();
+        params.put(""authoruid"", 1428332);
+        params.put(""pageIndex"", index);
+        params.put(""pageSize"", 20);
+        new Core.Builder().url(Api.OSC_BLOG)
+                .contentType(Request.HttpMethod.GET)
+                .cacheTime(60)
+                .params(params)
+                .callback(callBack)
+                .doTask();
+    }
+","HttpParams params = new HttpParams();
+        params.put(""authoruid"", 1428332);
+        params.put(""pageIndex"", index);
+        params.put(""pageSize"", 20);
+"
+"/**
+     * 获取对应的table meta信息，精确匹配
+     * 
+     * @param dataSource
+     * @param schemaName
+     * @param tableName
+     * @return
+     */
+    public static Table getTableMeta(final DataSource dataSource, final String schemaName, final String tableName) {
+        JdbcTemplate jdbcTemplate = new JdbcTemplate(dataSource);
+        return (Table) jdbcTemplate.execute(new ConnectionCallback() {
+
+            public Object doInConnection(Connection conn) throws SQLException, DataAccessException {
+                DatabaseMetaData metaData = conn.getMetaData();
+                String sName = getIdentifierName(schemaName, metaData);
+                String tName = getIdentifierName(tableName, metaData);
+
+                ResultSet rs = null;
+                rs = metaData.getTables(sName, sName, tName, new String[] { ""TABLE"" });
+                Table table = null;
+                while (rs.next()) {
+                    String catlog = rs.getString(1);
+                    String schema = rs.getString(2);
+                    String name = rs.getString(3);
+                    String type = rs.getString(4);
+
+                    if ((sName == null || StringUtils.equalsIgnoreCase(catlog, sName) || StringUtils.equalsIgnoreCase(schema,
+                        sName))
+                        && StringUtils.equalsIgnoreCase(name, tName)) {
+                        table = new Table(type, StringUtils.isEmpty(catlog) ? schema : catlog, name);
+                        break;
+                    }
+                }
+
+                if (table == null) {
+                    throw new YuGongException(""table["" + schemaName + ""."" + tableName + ""] is not found"");
+                }
+
+                // 查询所有字段
+                rs = metaData.getColumns(sName, sName, tName, null);
+                List<ColumnMeta> columnList = new ArrayList<ColumnMeta>();
+                while (rs.next()) {
+                    String catlog = rs.getString(1);
+                    String schema = rs.getString(2);
+                    String name = rs.getString(3);
+                    if ((sName == null || StringUtils.equalsIgnoreCase(catlog, sName) || StringUtils.equalsIgnoreCase(schema,
+                        sName))
+                        && StringUtils.equalsIgnoreCase(name, tName)) {
+                        String columnName = rs.getString(4); // COLUMN_NAME
+                        int columnType = rs.getInt(5);
+                        String typeName = rs.getString(6);
+
+                        String[] typeSplit = typeName.split("" "");
+                        if (typeSplit.length > 1) {
+                            if (columnType == Types.INTEGER && StringUtils.equalsIgnoreCase(typeSplit[1], ""UNSIGNED"")) {
+                                columnType = Types.BIGINT;
+                            }
+                        }
+
+                        if (columnType == Types.OTHER) {
+                            if (StringUtils.equalsIgnoreCase(typeName, ""NVARCHAR"")
+                                || StringUtils.equalsIgnoreCase(typeName, ""NVARCHAR2"")) {
+                                columnType = Types.VARCHAR;
+                            }
+
+                            if (StringUtils.equalsIgnoreCase(typeName, ""NCLOB"")) {
+                                columnType = Types.CLOB;
+                            }
+
+                            if (StringUtils.startsWithIgnoreCase(typeName, ""TIMESTAMP"")) {
+                                columnType = Types.TIMESTAMP;
+                            }
+                        }
+
+                        ColumnMeta col = new ColumnMeta(columnName, columnType);
+                        columnList.add(col);
+                    }
+                }
+
+                // 查询主键信息
+                List<String> primaryKeys = new ArrayList<String>();
+                rs = metaData.getPrimaryKeys(sName, sName, tName);
+                while (rs.next()) {
+                    String catlog = rs.getString(1);
+                    String schema = rs.getString(2);
+                    String name = rs.getString(3);
+                    if ((sName == null || StringUtils.equalsIgnoreCase(catlog, sName) || StringUtils.equalsIgnoreCase(schema,
+                        sName))
+                        && StringUtils.equalsIgnoreCase(name, tName)) {
+                        primaryKeys.add(StringUtils.upperCase(rs.getString(4)));
+                    }
+                }
+
+                List<String> uniqueKeys = new ArrayList<String>();
+                if (primaryKeys.isEmpty()) {
+                    String lastIndexName = null;
+                    rs = metaData.getIndexInfo(sName, sName, tName, true, true);
+                    while (rs.next()) {
+                        String catlog = rs.getString(1);
+                        String schema = rs.getString(2);
+                        String name = rs.getString(3);
+                        if ((sName == null || StringUtils.equalsIgnoreCase(catlog, sName) || StringUtils.equalsIgnoreCase(schema,
+                            sName))
+                            && StringUtils.equalsIgnoreCase(name, tName)) {
+                            String indexName = StringUtils.upperCase(rs.getString(6));
+                            if (""PRIMARY"".equals(indexName)) {
+                                continue;
+                            }
+
+                            if (lastIndexName == null) {
+                                lastIndexName = indexName;
+                            } else if (!lastIndexName.equals(indexName)) {
+                                break;
+                            }
+
+                            uniqueKeys.add(StringUtils.upperCase(rs.getString(9)));
+                        }
+                    }
+
+                    // 如果无主键，使用唯一键
+                    primaryKeys.addAll(uniqueKeys);
+                }
+
+                Set<ColumnMeta> columns = new HashSet<ColumnMeta>();
+                Set<ColumnMeta> pks = new HashSet<ColumnMeta>();
+                for (ColumnMeta columnMeta : columnList) {
+                    if (primaryKeys.contains(columnMeta.getName())) {
+                        pks.add(columnMeta);
+                    } else {
+                        columns.add(columnMeta);
+                    }
+                }
+
+                table.getColumns().addAll(columns);
+                table.getPrimaryKeys().addAll(pks);
+                return table;
+            }
+
+        });
+    }
+","String[] typeSplit = typeName.split("" "");
+                        if (typeSplit.length > 1) {
+                            if (columnType == Types.INTEGER && StringUtils.equalsIgnoreCase(typeSplit[1], ""UNSIGNED"")) {
+                                columnType = Types.BIGINT;
+                            }
+                        }
+
+                        if (columnType == Types.OTHER) {
+                            if (StringUtils.equalsIgnoreCase(typeName, ""NVARCHAR"")
+                                || StringUtils.equalsIgnoreCase(typeName, ""NVARCHAR2"")) {
+                                columnType = Types.VARCHAR;
+                            }
+
+                            if (StringUtils.equalsIgnoreCase(typeName, ""NCLOB"")) {
+                                columnType = Types.CLOB;
+                            }
+
+                            if (StringUtils.startsWithIgnoreCase(typeName, ""TIMESTAMP"")) {
+                                columnType = Types.TIMESTAMP;
+                            }
+                        }
+"
+"public static void buildColumns(DataSource dataSource, final Table table) {
+        JdbcTemplate jdbcTemplate = new JdbcTemplate(dataSource);
+        jdbcTemplate.execute(new ConnectionCallback() {
+
+            public Object doInConnection(Connection conn) throws SQLException, DataAccessException {
+                DatabaseMetaData metaData = conn.getMetaData();
+                ResultSet rs;
+                // 查询所有字段
+                rs = metaData.getColumns(table.getSchema(), table.getSchema(), table.getName(), null);
+                List<ColumnMeta> columnList = new ArrayList<ColumnMeta>();
+
+                while (rs.next()) {
+                    String catlog = rs.getString(1);
+                    String schema = rs.getString(2);
+                    String name = rs.getString(3);
+                    if ((table.getSchema() == null || StringUtils.equalsIgnoreCase(catlog, table.getSchema()) || StringUtils.equalsIgnoreCase(schema,
+                        table.getSchema()))
+                        && StringUtils.equalsIgnoreCase(name, table.getName())) {
+                        String columnName = rs.getString(4); // COLUMN_NAME
+                        int columnType = rs.getInt(5);
+
+                        String typeName = rs.getString(6);
+
+                        String[] typeSplit = typeName.split("" "");
+                        if (typeSplit.length > 1) {
+                            if (columnType == Types.INTEGER && typeSplit[1].toUpperCase().equals(""UNSIGNED"")) {
+                                columnType = Types.BIGINT;
+                            }
+                        }
+
+                        if (columnType == Types.OTHER) {
+                            if (typeName.equals(""NVARCHAR"") || typeName.equals(""NVARCHAR2"")) {
+                                columnType = Types.VARCHAR;
+                            }
+
+                            if (typeName.equals(""NCLOB"")) {
+                                columnType = Types.CLOB;
+                            }
+                        }
+
+                        ColumnMeta col = new ColumnMeta(columnName, columnType);
+                        columnList.add(col);
+                    }
+                }
+
+                // 查询主键信息
+                rs = metaData.getPrimaryKeys(table.getSchema(), table.getSchema(), table.getName());
+                List<String> primaryKeys = new ArrayList<String>();
+                while (rs.next()) {
+                    String catlog = rs.getString(1);
+                    String schema = rs.getString(2);
+                    String name = rs.getString(3);
+                    if ((table.getSchema() == null || StringUtils.equalsIgnoreCase(catlog, table.getSchema()) || StringUtils.equalsIgnoreCase(schema,
+                        table.getSchema()))
+                        && StringUtils.equalsIgnoreCase(name, table.getName())) {
+                        primaryKeys.add(rs.getString(4));
+                    }
+                }
+
+                Set<ColumnMeta> columns = new HashSet<ColumnMeta>();
+                Set<ColumnMeta> pks = new HashSet<ColumnMeta>();
+                for (ColumnMeta columnMeta : columnList) {
+                    if (primaryKeys.contains(columnMeta.getName())) {
+                        pks.add(columnMeta);
+                    } else {
+                        columns.add(columnMeta);
+                    }
+                }
+
+                table.getColumns().addAll(columns);
+                table.getPrimaryKeys().addAll(pks);
+                return null;
+            }
+        });
+
+    }
+","String[] typeSplit = typeName.split("" "");
+                        if (typeSplit.length > 1) {
+                            if (columnType == Types.INTEGER && typeSplit[1].toUpperCase().equals(""UNSIGNED"")) {
+                                columnType = Types.BIGINT;
+                            }
+                        }
+
+                        if (columnType == Types.OTHER) {
+                            if (typeName.equals(""NVARCHAR"") || typeName.equals(""NVARCHAR2"")) {
+                                columnType = Types.VARCHAR;
+                            }
+
+                            if (typeName.equals(""NCLOB"")) {
+                                columnType = Types.CLOB;
+                            }
+                        }
+
+                        ColumnMeta col = new ColumnMeta(columnName, columnType);
+                        columnList.add(col);
+                    }
+                }
+
+                // 查询主键信息
+                rs = metaData.getPrimaryKeys(table.getSchema(), table.getSchema(), table.getName());
+                List<String> primaryKeys = new ArrayList<String>();
+                while (rs.next()) {
+                    String catlog = rs.getString(1);
+                    String schema = rs.getString(2);
+                    String name = rs.getString(3);
+                    if ((table.getSchema() == null || StringUtils.equalsIgnoreCase(catlog, table.getSchema()) || StringUtils.equalsIgnoreCase(schema,
+                        table.getSchema()))
+                        && StringUtils.equalsIgnoreCase(name, table.getName())) {
+                        primaryKeys.add(rs.getString(4));
+                    }
+                }
+
+                Set<ColumnMeta> columns = new HashSet<ColumnMeta>();
+                Set<ColumnMeta> pks = new HashSet<ColumnMeta>();
+                for (ColumnMeta columnMeta : columnList) {
+                    if (primaryKeys.contains(columnMeta.getName())) {
+                        pks.add(columnMeta);
+                    } else {
+                        columns.add(columnMeta);
+                    }
+                }
+
+                table.getColumns().addAll(columns);
+                table.getPrimaryKeys().addAll(pks);
+                return null;
+"
+"private Collection<TableHolder> initTables() {
+        logger.info(""check source tables read privileges ..."");
+        List tableWhiteList = config.getList(""yugong.table.white"");
+        List tableBlackList = config.getList(""yugong.table.black"");
+        boolean isEmpty = true;
+        for (Object table : tableWhiteList) {
+            isEmpty &= StringUtils.isBlank((String) table);
+        }
+
+        List<TableHolder> tables = Lists.newArrayList();
+        if (!isEmpty) {
+            for (Object obj : tableWhiteList) {
+                String whiteTable = getTable((String) obj);
+                if (!tableBlackList.contains(whiteTable)) {
+                    String[] strs = StringUtils.split(whiteTable, ""."");
+                    Table table = null;
+                    TableHolder holder = new TableHolder();
+                    if (strs.length == 1) {
+                        table = TableMetaGenerator.getTableMeta(globalContext.getSourceDs(), null, strs[0]);
+                        holder.ignoreSchema = true;
+                        holder.schemaName = null;
+                        holder.tableName = strs[0];
+                    } else if (strs.length == 2) {
+                        table = TableMetaGenerator.getTableMeta(globalContext.getSourceDs(), strs[0], strs[1]);
+                        holder.schemaName = strs[0];
+                        holder.tableName = strs[1];
+                    } else {
+                        throw new YuGongException(""table["" + whiteTable + ""] is not valid"");
+                    }
+
+                    holder.table = table;
+                    if (table == null) {
+                        throw new YuGongException(""table["" + whiteTable + ""] is not found"");
+                    }
+                    String extKey = getExtKey((String) obj);
+                    DbType dbType = YuGongUtils.judgeDbType(globalContext.getTargetDs());
+                    if (extKey == null && dbType.isDRDS()) {
+                        // 使用源表的表名查询一次拆分表名
+                        if (strs.length == 1) {
+                            extKey = TableMetaGenerator.getShardKeyByDRDS(globalContext.getTargetDs(), null, strs[0]);
+                        } else if (strs.length == 2) {
+                            extKey = TableMetaGenerator.getShardKeyByDRDS(globalContext.getTargetDs(), strs[0], strs[1]);
+                        }
+                    }
+
+                    if (extKey != null) {
+                        // 以逗号切割
+                        String[] keys = StringUtils.split(StringUtils.replace(extKey, ""|"", "",""), "","");
+                        List<String> newExtKeys = new ArrayList<String>();
+                        for (String key : keys) {
+                            boolean found = false;
+                            for (ColumnMeta meta : table.getPrimaryKeys()) {
+                                if (meta.getName().equalsIgnoreCase(key)) {
+                                    found = true;
+                                    break;
+                                }
+                            }
+
+                            if (!found) {
+                                // 只增加非主键的字段
+                                newExtKeys.add(key);
+                            }
+                        }
+                        if (newExtKeys.size() > 0) {
+                            extKey = StringUtils.join(newExtKeys, "","");
+                            table.setExtKey(extKey);
+                        }
+                    }
+                    tables.add(holder);
+                }
+            }
+        } else {
+            List<Table> metas = TableMetaGenerator.getTableMetasWithoutColumn(globalContext.getSourceDs());
+            for (Table table : metas) {
+                if (!tableBlackList.contains(table.getFullName())) {
+                    TableMetaGenerator.buildColumns(globalContext.getSourceDs(), table);
+                    tables.add(new TableHolder(table));
+                }
+            }
+        }
+
+        // List<String> noPkTables = Lists.newArrayList();
+        // for (TableHolder tableHolder : tables) {
+        // if (YuGongUtils.isEmpty(tableHolder.table.getPrimaryKeys())) {
+        // noPkTables.add(tableHolder.table.getFullName());
+        // }
+        // }
+        //
+        // if (YuGongUtils.isNotEmpty(noPkTables)) {
+        // throw new YuGongException(""Table["" +
+        // StringUtils.join(noPkTables.toArray()) +
+        // ""] has no pks , pls check!"");
+        // }
+
+        logger.info(""check source tables is ok."");
+        return tables;
+    }
+","String extKey = getExtKey((String) obj);
+                    DbType dbType = YuGongUtils.judgeDbType(globalContext.getTargetDs());
+                    if (extKey == null && dbType.isDRDS()) {
+                        // 使用源表的表名查询一次拆分表名
+                        if (strs.length == 1) {
+                            extKey = TableMetaGenerator.getShardKeyByDRDS(globalContext.getTargetDs(), null, strs[0]);
+                        } else if (strs.length == 2) {
+                            extKey = TableMetaGenerator.getShardKeyByDRDS(globalContext.getTargetDs(), strs[0], strs[1]);
+                        }
+                    }
+
+                    if (extKey != null) {
+                        // 以逗号切割
+                        String[] keys = StringUtils.split(StringUtils.replace(extKey, ""|"", "",""), "","");
+                        List<String> newExtKeys = new ArrayList<String>();
+                        for (String key : keys) {
+                            boolean found = false;
+                            for (ColumnMeta meta : table.getPrimaryKeys()) {
+                                if (meta.getName().equalsIgnoreCase(key)) {
+                                    found = true;
+                                    break;
+                                }
+                            }
+
+                            if (!found) {
+                                // 只增加非主键的字段
+                                newExtKeys.add(key);
+                            }
+                        }
+                        if (newExtKeys.size() > 0) {
+                            extKey = StringUtils.join(newExtKeys, "","");
+                            table.setExtKey(extKey);
+                        }
+                    }
+"
+"public VisualizerWrapper(@NonNull Context context, int audioSessionId, @NonNull final OnFftDataCaptureListener onFftDataCaptureListener) {
+        mediaPlayer = MediaPlayer.create(context, R.raw.av_workaround_1min);
+		visualizer = new Visualizer(audioSessionId);
+        visualizer.setEnabled(false);
+		visualizer.setCaptureSize(Visualizer.getCaptureSizeRange()[1]);
+        captureRate = Visualizer.getMaxCaptureRate();
+        captureListener = new Visualizer.OnDataCaptureListener() {
+            @Override
+            public void onWaveFormDataCapture(Visualizer visualizer, byte[] waveform, int samplingRate) {
+
+            }
+
+            @Override
+            public void onFftDataCapture(Visualizer visualizer, byte[] fft, int samplingRate) {
+                boolean allZero = Utils.allElementsAreZero(fft);
+                if (lastZeroArrayTimestamp  == 0) {
+                    if (allZero) {
+                        lastZeroArrayTimestamp = System.currentTimeMillis();
+                    }
+                } else  {
+                    if (!allZero) {
+                        lastZeroArrayTimestamp = 0;
+                    } else if (System.currentTimeMillis() - lastZeroArrayTimestamp >= WAIT_UNTIL_HACK) {
+                        setEnabled(true);
+                        lastZeroArrayTimestamp = 0;
+                    }
+                }
+                onFftDataCaptureListener.onFftDataCapture(fft);
+            }
+        };
+        visualizer.setEnabled(true);
+	}
+","mediaPlayer = MediaPlayer.create(context, R.raw.av_workaround_1min);
+"
+"public MediaState getMediaState() {
+		MediaState mediaState = new MediaState();
+		
+		// Micro 
+		mediaState.isMicrophoneMute = audioManager.isMicrophoneMute();
+		mediaState.canMicrophoneMute = Compatibility.isCompatible(5); /*&& !mediaState.isBluetoothScoOn*/ //Compatibility.isCompatible(5);
+		
+		// Speaker
+		if(Compatibility.isCompatible(4)) {
+			mediaState.isSpeakerphoneOn = audioManager.isSpeakerphoneOn();
+		}else {
+			mediaState.isSpeakerphoneOn = (audioManager.getRouting(audioManager.getMode()) == AudioManager.ROUTE_SPEAKER);
+		}
+		mediaState.canSpeakerphoneOn = true && !mediaState.isBluetoothScoOn; //Compatibility.isCompatible(5);
+		
+		//Bluetooth
+		
+		if(bluetoothClassAvailable) {
+			mediaState.isBluetoothScoOn = bluetoothWrapper.isBluetoothOn();
+			mediaState.canBluetoothSco = bluetoothWrapper.canBluetooth();
+		}else {
+			mediaState.isBluetoothScoOn = false;
+			mediaState.canBluetoothSco = false;
+		}
+		
+		return mediaState;
+	}
+","if(Compatibility.isCompatible(4)) {
+			mediaState.isSpeakerphoneOn = audioManager.isSpeakerphoneOn();
+		}else {
+			mediaState.isSpeakerphoneOn = (audioManager.getRouting(audioManager.getMode()) == AudioManager.ROUTE_SPEAKER);
+		}
+"
+"public void initialize(OnDateSetListener callBack, int year, int monthOfYear, int dayOfMonth) {
+        mCallBack = callBack;
+        mCalendar.set(Calendar.YEAR, year);
+        mCalendar.set(Calendar.MONTH, monthOfYear);
+        mCalendar.set(Calendar.DAY_OF_MONTH, dayOfMonth);
+        mCalendarEnd.set(Calendar.YEAR, year);
+        mCalendarEnd.set(Calendar.MONTH, monthOfYear);
+        mCalendarEnd.set(Calendar.DAY_OF_MONTH, dayOfMonth);
+
+        mThemeDark = false;
+        mAccentColor = -1;
+        mVibrate = true;
+        mDismissOnPause = false;
+    }
+","mCallBack = callBack;
+        mCalendar.set(Calendar.YEAR, year);
+        mCalendar.set(Calendar.MONTH, monthOfYear);
+        mCalendar.set(Calendar.DAY_OF_MONTH, dayOfMonth);
+        mCalendarEnd.set(Calendar.YEAR, year);
+        mCalendarEnd.set(Calendar.MONTH, monthOfYear);
+        mCalendarEnd.set(Calendar.DAY_OF_MONTH, dayOfMonth);
+
+        mThemeDark = false;
+        mAccentColor = -1;
+        mVibrate = true;
+        mDismissOnPause = false;
+"
+"@Override
+  public void run() {
+    try {
+      logger.atInfo().log(""Starting publish job."");
+      Job job = dataflow.projects().jobs().get(projectId, jobId).execute();
+      String state = job.getCurrentState();
+      switch (state) {
+        case JOB_DONE:
+          logger.atInfo().log(
+              ""Dataflow job %s finished successfully, publishing results if appropriate."", jobId);
+          response.setStatus(SC_OK);
+          if (shouldSendSpec11Email()) {
+            ImmutableList<RegistrarThreatMatches> matchesList =
+                spec11RegistrarThreatMatchesParser.getRegistrarThreatMatches();
+            String subject = String.format(""Google Registry Monthly Threat Detector [%s]"", date);
+            emailUtils.emailSpec11Reports(spec11EmailBodyTemplate, subject, matchesList);
+          }
+          break;
+        case JOB_FAILED:
+          logger.atSevere().log(""Dataflow job %s finished unsuccessfully."", jobId);
+          response.setStatus(SC_NO_CONTENT);
+          emailUtils.sendAlertEmail(
+              String.format(""Spec11 Dataflow Pipeline Failure %s"", date),
+              String.format(""Spec11 %s job %s ended in status failure."", date, jobId));
+          break;
+        default:
+          logger.atInfo().log(""Job in non-terminal state %s, retrying:"", state);
+          response.setStatus(SC_NOT_MODIFIED);
+          break;
+      }
+    } catch (IOException | JSONException e) {
+      logger.atSevere().withCause(e).log(""Failed to publish Spec11 reports."");
+      emailUtils.sendAlertEmail(
+          String.format(""Spec11 Publish Failure %s"", date),
+          String.format(""Spec11 %s publish action failed due to %s"", date, e.getMessage()));
+      response.setStatus(SC_INTERNAL_SERVER_ERROR);
+      response.setContentType(MediaType.PLAIN_TEXT_UTF_8);
+      response.setPayload(String.format(""Template launch failed: %s"", e.getMessage()));
+    }
+  }
+","ImmutableList<RegistrarThreatMatches> matchesList =
+                spec11RegistrarThreatMatchesParser.getRegistrarThreatMatches();
+            String subject = String.format(""Google Registry Monthly Threat Detector [%s]"", date);
+            emailUtils.emailSpec11Reports(spec11EmailBodyTemplate, subject, matchesList);
+"
+"@Before
+  public void setUp() {
+    when(gcsUtils.openInputStream(
+            new GcsFilename(
+                ""test-bucket"", ""icann/spec11/2018-07/SPEC11_MONTHLY_REPORT_2018-07-21"")))
+        .thenAnswer(
+            (args) ->
+                new ByteArrayInputStream(
+                    loadFile(""spec11_fake_report"").getBytes(StandardCharsets.UTF_8)));
+  }
+","when(gcsUtils.openInputStream(
+            new GcsFilename(
+                ""test-bucket"", ""icann/spec11/2018-07/SPEC11_MONTHLY_REPORT_2018-07-21"")))
+        .thenAnswer(
+            (args) ->
+                new ByteArrayInputStream(
+                    loadFile(""spec11_fake_report"").getBytes(StandardCharsets.UTF_8)))
+"
+"/** The expected contents of the sample spec11 report file */
+  public static ImmutableList<RegistrarThreatMatches> sampleThreatMatches() throws JSONException {
+    return ImmutableList.of(
+        RegistrarThreatMatches.create(
+            ""a@fake.com"",
+            ImmutableList.of(
+                ThreatMatch.fromJSON(
+                    new JSONObject(
+                        ImmutableMap.of(
+                            ""threatType"", ""MALWARE"",
+                            ""platformType"", ""ANY_PLATFORM"",
+                            ""threatEntryMetadata"", ""NONE"",
+                            ""fullyQualifiedDomainName"", ""a.com""))))),
+        RegistrarThreatMatches.create(
+            ""b@fake.com"",
+            ImmutableList.of(
+                ThreatMatch.fromJSON(
+                    new JSONObject(
+                        ImmutableMap.of(
+                            ""threatType"", ""MALWARE"",
+                            ""platformType"", ""ANY_PLATFORM"",
+                            ""threatEntryMetadata"", ""NONE"",
+                            ""fullyQualifiedDomainName"", ""b.com""))),
+                ThreatMatch.fromJSON(
+                    new JSONObject(
+                        ImmutableMap.of(
+                            ""threatType"", ""MALWARE"",
+                            ""platformType"", ""ANY_PLATFORM"",
+                            ""threatEntryMetadata"", ""NONE"",
+                            ""fullyQualifiedDomainName"", ""c.com""))))));
+  }
+","return ImmutableList.of(
+        RegistrarThreatMatches.create(
+            ""a@fake.com"",
+            ImmutableList.of(
+                ThreatMatch.fromJSON(
+                    new JSONObject(
+                        ImmutableMap.of(
+                            ""threatType"", ""MALWARE"",
+                            ""platformType"", ""ANY_PLATFORM"",
+                            ""threatEntryMetadata"", ""NONE"",
+                            ""fullyQualifiedDomainName"", ""a.com""))))),
+        RegistrarThreatMatches.create(
+            ""b@fake.com"",
+            ImmutableList.of(
+                ThreatMatch.fromJSON(
+                    new JSONObject(
+                        ImmutableMap.of(
+                            ""threatType"", ""MALWARE"",
+                            ""platformType"", ""ANY_PLATFORM"",
+                            ""threatEntryMetadata"", ""NONE"",
+                            ""fullyQualifiedDomainName"", ""b.com""))),
+                ThreatMatch.fromJSON(
+                    new JSONObject(
+                        ImmutableMap.of(
+                            ""threatType"", ""MALWARE"",
+                            ""platformType"", ""ANY_PLATFORM"",
+                            ""threatEntryMetadata"", ""NONE"",
+                            ""fullyQualifiedDomainName"", ""c.com""))))));
+"
+"/** The expected contents of the sample spec11 report file */
+  public static ImmutableList<RegistrarThreatMatches> sampleThreatMatches() throws JSONException {
+    return ImmutableList.of(
+        RegistrarThreatMatches.create(
+            ""a@fake.com"",
+            ImmutableList.of(
+                ThreatMatch.fromJSON(
+                    new JSONObject(
+                        ImmutableMap.of(
+                            ""threatType"", ""MALWARE"",
+                            ""platformType"", ""ANY_PLATFORM"",
+                            ""threatEntryMetadata"", ""NONE"",
+                            ""fullyQualifiedDomainName"", ""a.com""))))),
+        RegistrarThreatMatches.create(
+            ""b@fake.com"",
+            ImmutableList.of(
+                ThreatMatch.fromJSON(
+                    new JSONObject(
+                        ImmutableMap.of(
+                            ""threatType"", ""MALWARE"",
+                            ""platformType"", ""ANY_PLATFORM"",
+                            ""threatEntryMetadata"", ""NONE"",
+                            ""fullyQualifiedDomainName"", ""b.com""))),
+                ThreatMatch.fromJSON(
+                    new JSONObject(
+                        ImmutableMap.of(
+                            ""threatType"", ""MALWARE"",
+                            ""platformType"", ""ANY_PLATFORM"",
+                            ""threatEntryMetadata"", ""NONE"",
+                            ""fullyQualifiedDomainName"", ""c.com""))))));
+  }
+","return ImmutableList.of(
+        RegistrarThreatMatches.create(
+            ""a@fake.com"",
+            ImmutableList.of(
+                ThreatMatch.fromJSON(
+                    new JSONObject(
+                        ImmutableMap.of(
+                            ""threatType"", ""MALWARE"",
+                            ""platformType"", ""ANY_PLATFORM"",
+                            ""threatEntryMetadata"", ""NONE"",
+                            ""fullyQualifiedDomainName"", ""a.com""))))),
+        RegistrarThreatMatches.create(
+            ""b@fake.com"",
+            ImmutableList.of(
+                ThreatMatch.fromJSON(
+                    new JSONObject(
+                        ImmutableMap.of(
+                            ""threatType"", ""MALWARE"",
+                            ""platformType"", ""ANY_PLATFORM"",
+                            ""threatEntryMetadata"", ""NONE"",
+                            ""fullyQualifiedDomainName"", ""b.com""))),
+                ThreatMatch.fromJSON(
+                    new JSONObject(
+                        ImmutableMap.of(
+                            ""threatType"", ""MALWARE"",
+                            ""platformType"", ""ANY_PLATFORM"",
+                            ""threatEntryMetadata"", ""NONE"",
+                            ""fullyQualifiedDomainName"", ""c.com""))))));
+"
+"private void moveDraggedToPreviousPage() {
+		List<View> children = cleanUnorderedChildren();
+
+		List<View> reorderedViews = reeorderView(children);
+		int draggedEndPosition = newPositions.get(dragged, dragged);
+
+		View draggedView = reorderedViews.get(draggedEndPosition);
+		reorderedViews.remove(draggedEndPosition);
+
+		int currentPage = currentPage();
+		int indexFirstElementInCurrentPage = 0;
+		for (int i=0;i<currentPage;i++) {
+			indexFirstElementInCurrentPage += adapter.itemCountInPage(i);
+		}
+
+		int indexOfDraggedOnNewPage = indexFirstElementInCurrentPage-1;
+		reorderAndAddViews(reorderedViews, draggedView, indexOfDraggedOnNewPage);
+	}
+","int currentPage = currentPage();
+		int indexFirstElementInCurrentPage = 0;
+		for (int i=0;i<currentPage;i++) {
+			indexFirstElementInCurrentPage += adapter.itemCountInPage(i);
+		}
+"
+"private void moveDraggedToNextPage() {
+		List<View> children = cleanUnorderedChildren();
+
+		List<View> reorderedViews = reeorderView(children);
+		int draggedEndPosition = newPositions.get(dragged, dragged);
+
+		View draggedView = reorderedViews.get(draggedEndPosition);
+		reorderedViews.remove(draggedEndPosition);
+
+		int currentPage = currentPage();
+		int indexLastElementInNextPage = 0;
+		for (int i=0;i<=currentPage+1;i++) {
+			indexLastElementInNextPage += adapter.itemCountInPage(i);
+		}
+
+		int indexOfDraggedOnNewPage = indexLastElementInNextPage-1;
+		reorderAndAddViews(reorderedViews, draggedView, indexOfDraggedOnNewPage);
+	}
+","int currentPage = currentPage();
+		int indexLastElementInNextPage = 0;
+		for (int i=0;i<=currentPage+1;i++) {
+			indexLastElementInNextPage += adapter.itemCountInPage(i);
+		}
+"
+"private boolean aViewIsDragged() {
+		return dragged != -1;
+	}
+","return dragged != -1;
+"
+"private View getChildView(int index) {
+        if (dragged != -1) {
+            if (index >= dragged) {
+                return getChildAt(index -1);
+            }
+        } 
+
+        return getChildAt(index);
+        
+    }
+","dragged != -1) {
+"

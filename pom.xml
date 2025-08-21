@@ -1,0 +1,61 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.rminer</groupId>
+    <artifactId>refactor</artifactId>
+    <version>0.0.1-SNAPSHOT</version>
+    <packaging>jar</packaging> <!-- Cambia esto si es un módulo ejecutable -->
+    <name>refactor</name>
+
+    <properties>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <maven.compiler.source>21</maven.compiler.source> <!-- Cambia según tu JDK -->
+        <maven.compiler.target>21</maven.compiler.target> <!-- Cambia según tu JDK -->
+    </properties>
+
+    <dependencies>
+        <!-- Dependencia de RefactoringMiner -->
+        <dependency>
+            <groupId>com.github.tsantalis</groupId>
+            <artifactId>refactoring-miner</artifactId>
+            <version>3.0.10</version>
+        </dependency>
+        
+        <dependency>
+   			<groupId>com.mchange</groupId>
+    		<artifactId>c3p0</artifactId>
+    		<version>0.9.5.2</version>
+		</dependency>
+
+
+        <!-- Dependencia de JGit -->
+        <dependency>
+            <groupId>org.eclipse.jgit</groupId>
+            <artifactId>org.eclipse.jgit</artifactId>
+            <version>6.7.0.202309050840-r</version>
+        </dependency>
+		<dependency>
+   			 <groupId>org.kohsuke</groupId>
+    		 <artifactId>github-api</artifactId>
+    		 <version>1.135</version>
+		</dependency>
+
+
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!-- Plugin para compilar con Java -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.13.0</version>
+                <configuration>
+                    <source>${maven.compiler.source}</source>
+                    <target>${maven.compiler.target}</target>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>
